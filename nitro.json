@@ -20,13 +20,17 @@
     "cxx": {
         "extraIncludeDirs": [
             "./cpp",
-            "../rust_c_zlib/include"
+            "../rust_c_zlib/include",
+            "./3rd/minilzo-2.10"
+        ],
+        "extraSources": [
+            "3rd/minilzo-2.10/minilzo.c"
         ],
         "extraLibs": [
             "rust_c_zlib"
         ],
         "extraLibDirs": [
-            "./lib"
+            "./mac"
         ]
     }
 }
