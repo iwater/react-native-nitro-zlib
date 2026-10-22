@@ -121,15 +121,13 @@ export function gunzipSync(buf: any, options?: any): Buffer {
 }
 
 export function unzipSync(buf: any, options?: any): Buffer {
-    // unzip is essentially inflate (autodetect header) or gunzip
-    // Node documentation says unzip expects Gzip-header or Deflate-header?
-    // Usually standard zlib inflate handles zlib options.
-    // For now alias to inflateSync or gunzipSync?
-    // Node's unzip is smart.
-    // Let's try inflateSync which usually handles Zlib streams.
-    // Gzip streams have different header.
-    // Ideally we need an "unzip" function that detects.
-    // For now alias to inflateSync.
+    const buffer = toArrayBuffer(buf);
+    const view = new Uint8Array(buffer);
+    // Gzip magic number: 0x1F, 0x8B
+    if (view.length >= 2 && view[0] === 0x1f && view[1] === 0x8b) {
+        return gunzipSync(buf, options);
+    }
+    // Default to inflate (zlib/deflate)
     return inflateSync(buf, options);
 }
 

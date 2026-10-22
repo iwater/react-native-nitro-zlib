@@ -16,32 +16,85 @@ export interface ZlibOptions extends Omit<TransformOptions, 'flush'> {
 }
 
 export class Zlib extends Transform {
-    private _handle: HybridZlibStream;
+    private _handle?: HybridZlibStream;
     private _hadError: boolean = false;
     private _writeState: [number, number]; // [flush, finishFlush]
+    private _mode: number;
+    private _options: ZlibOptions;
+    private _pendingChunks: Buffer[] = [];
+    private _pendingLength: number = 0;
 
     constructor(options: ZlibOptions = {}, mode: number) {
         super(options as TransformOptions);
-        const level = options.level ?? constants.Z_DEFAULT_COMPRESSION;
-        const windowBits = options.windowBits ?? 15; // TODO: Map defaults based on mode if needed
-        this._handle = NitroZlibModule.createStream(mode, level, windowBits);
+        this._mode = mode;
+        this._options = options;
 
         const flush = options.flush ?? constants.Z_NO_FLUSH;
         const finishFlush = options.finishFlush ?? constants.Z_FINISH;
         this._writeState = [flush, finishFlush];
+
+        // Mode 6 is Unzip (auto-detect gzip vs zlib/deflate header on first data chunk)
+        if (mode !== 6) {
+            const level = options.level ?? constants.Z_DEFAULT_COMPRESSION;
+            const windowBits = options.windowBits ?? 15; // TODO: Map defaults based on mode if needed
+            this._handle = NitroZlibModule.createStream(mode, level, windowBits);
+        }
+    }
+
+    private _initUnzipHandle(): void {
+        const combined = Buffer.concat(this._pendingChunks);
+        this._pendingChunks = [];
+        this._pendingLength = 0;
+
+        // Auto-detect format:
+        // Gzip header starts with 0x1F, 0x8B (RFC 1952)
+        // Otherwise treat as Deflate / Zlib format (RFC 1950)
+        let targetMode = 1; // Mode 1 = Inflate
+        if (combined.length >= 2 && combined[0] === 0x1f && combined[1] === 0x8b) {
+            targetMode = 3; // Mode 3 = Gunzip
+        }
+
+        const level = this._options.level ?? constants.Z_DEFAULT_COMPRESSION;
+        const windowBits = this._options.windowBits ?? 15;
+        this._handle = NitroZlibModule.createStream(targetMode, level, windowBits);
+
+        if (combined.length > 0) {
+            const ab = combined.buffer.slice(combined.byteOffset, combined.byteOffset + combined.byteLength) as ArrayBuffer;
+            const flushFlag = this._writeState[0];
+            const result = this._handle.write(ab, flushFlag);
+
+            if (result && result.byteLength > 0) {
+                this.push(Buffer.from(result));
+            }
+        }
     }
 
     _transform(chunk: any, encoding: string, callback: (error?: Error | null, data?: any) => void): void {
         try {
             // Ensure Buffer
             const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, encoding as any);
-            const ab = buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength) as ArrayBuffer;
 
-            const flushFlag = this._writeState[0];
-            const result = this._handle.write(ab, flushFlag);
+            if (!this._handle) {
+                this._pendingChunks.push(buffer);
+                this._pendingLength += buffer.length;
 
-            if (result && result.byteLength > 0) {
-                this.push(Buffer.from(result));
+                if (this._mode === 6) {
+                    if (this._pendingLength >= 2) {
+                        this._initUnzipHandle();
+                    } else {
+                        // Wait for more data to detect header
+                        callback();
+                        return;
+                    }
+                }
+            } else {
+                const ab = buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength) as ArrayBuffer;
+                const flushFlag = this._writeState[0];
+                const result = this._handle.write(ab, flushFlag);
+
+                if (result && result.byteLength > 0) {
+                    this.push(Buffer.from(result));
+                }
             }
             callback();
         } catch (err: any) {
@@ -51,9 +104,18 @@ export class Zlib extends Transform {
 
     _flush(callback: (error?: Error | null, data?: any) => void): void {
         try {
+            if (!this._handle) {
+                if (this._pendingLength > 0) {
+                    this._initUnzipHandle();
+                } else {
+                    callback();
+                    return;
+                }
+            }
+
             const finishFlushFlag = this._writeState[1];
             // Write empty buffer with finish flag
-            const result = this._handle.write(new ArrayBuffer(0), finishFlushFlag);
+            const result = this._handle?.write(new ArrayBuffer(0), finishFlushFlag);
 
             if (result && result.byteLength > 0) {
                 this.push(Buffer.from(result));
