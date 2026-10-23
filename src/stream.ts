@@ -235,6 +235,20 @@ export class BrotliDecompress extends Zlib {
     }
 }
 
+export class ZstdCompress extends Zlib {
+    constructor(options?: ZlibOptions) {
+        // Mode 9 = ZstdCompress
+        super(options, 9);
+    }
+}
+
+export class ZstdDecompress extends Zlib {
+    constructor(options?: ZlibOptions) {
+        // Mode 10 = ZstdDecompress
+        super(options, 10);
+    }
+}
+
 export function createDeflate(options?: ZlibOptions) { return new Deflate(options); }
 export function createInflate(options?: ZlibOptions) { return new Inflate(options); }
 export function createDeflateRaw(options?: ZlibOptions) { return new DeflateRaw(options); }
@@ -244,3 +258,5 @@ export function createGunzip(options?: ZlibOptions) { return new Gunzip(options)
 export function createUnzip(options?: ZlibOptions) { return new Unzip(options); }
 export function createBrotliCompress(options?: ZlibOptions) { return new BrotliCompress(options); }
 export function createBrotliDecompress(options?: ZlibOptions) { return new BrotliDecompress(options); }
+export function createZstdCompress(options?: ZlibOptions) { return new ZstdCompress(options); }
+export function createZstdDecompress(options?: ZlibOptions) { return new ZstdDecompress(options); }

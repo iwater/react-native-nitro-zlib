@@ -42,6 +42,11 @@ public:
   std::shared_ptr<ArrayBuffer>
   lzoDecompressSync(const std::shared_ptr<ArrayBuffer> &data,
                     std::optional<double> outputLength) override;
+  std::shared_ptr<ArrayBuffer>
+  zstdCompressSync(const std::shared_ptr<ArrayBuffer> &data,
+                   std::optional<double> level) override;
+  std::shared_ptr<ArrayBuffer>
+  zstdDecompressSync(const std::shared_ptr<ArrayBuffer> &data) override;
   double crc32(const std::shared_ptr<ArrayBuffer> &data,
                double startCrc) override;
 

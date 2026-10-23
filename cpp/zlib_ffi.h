@@ -35,6 +35,10 @@ ZlibResult zlib_brotli_compress_sync(const uint8_t *data, size_t len,
                                      int quality, int window_bits);
 ZlibResult zlib_brotli_decompress_sync(const uint8_t *data, size_t len);
 
+// Zstd API
+ZlibResult zlib_zstd_compress_sync(const uint8_t *data, size_t len, int level);
+ZlibResult zlib_zstd_decompress_sync(const uint8_t *data, size_t len);
+
 // Constants
 #define BROTLI_PARAM_MODE 0
 #define BROTLI_PARAM_QUALITY 1

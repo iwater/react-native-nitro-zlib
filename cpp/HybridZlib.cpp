@@ -175,6 +175,20 @@ double HybridZlib::crc32(const std::shared_ptr<ArrayBuffer> &data,
   return (double)zlib_crc32(data->data(), data->size(), (uint32_t)startCrc);
 }
 
+std::shared_ptr<ArrayBuffer>
+HybridZlib::zstdCompressSync(const std::shared_ptr<ArrayBuffer> &data,
+                             std::optional<double> level) {
+  int l = level.has_value() ? (int)level.value() : 3;
+  ZlibResult res = zlib_zstd_compress_sync(data->data(), data->size(), l);
+  return resultToArrayBuffer(res);
+}
+
+std::shared_ptr<ArrayBuffer>
+HybridZlib::zstdDecompressSync(const std::shared_ptr<ArrayBuffer> &data) {
+  ZlibResult res = zlib_zstd_decompress_sync(data->data(), data->size());
+  return resultToArrayBuffer(res);
+}
+
 std::shared_ptr<HybridHybridZlibStreamSpec>
 HybridZlib::createStream(double mode, double level, double windowBits) {
   return std::make_shared<HybridZlibStream>(mode, level, windowBits);

@@ -22,11 +22,13 @@ export interface NitroZlib extends HybridObject<{ ios: 'swift', android: 'kotlin
     brotliDecompressSync(data: ArrayBuffer): ArrayBuffer
     lzoCompressSync(data: ArrayBuffer): ArrayBuffer
     lzoDecompressSync(data: ArrayBuffer, outputLength?: number): ArrayBuffer
+    zstdCompressSync(data: ArrayBuffer, level?: number): ArrayBuffer
+    zstdDecompressSync(data: ArrayBuffer): ArrayBuffer
     crc32(data: ArrayBuffer, startCrc: number): number
 
     /**
      * Creates a new Zlib stream context.
-     * @param mode 0=Deflate, 1=Inflate, 2=Gzip, 3=Gunzip, 4=DeflateRaw, 5=InflateRaw, 6=Unzip, 7=BrotliCompress, 8=BrotliDecompress
+     * @param mode 0=Deflate, 1=Inflate, 2=Gzip, 3=Gunzip, 4=DeflateRaw, 5=InflateRaw, 6=Unzip, 7=BrotliCompress, 8=BrotliDecompress, 9=ZstdCompress, 10=ZstdDecompress
      */
     createStream(mode: number, level: number, windowBits: number): HybridZlibStream
 }

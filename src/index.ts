@@ -267,6 +267,45 @@ export function crc32(buf: any, startCrc: number = 0): number {
     return NitroZlibModule.crc32(buffer, startCrc);
 }
 
+// Zstandard (zstd) APIs
+export interface ZstdOptions {
+    level?: number;
+}
+
+export function zstdCompressSync(buf: any, optionsOrLevel?: number | ZstdOptions): Buffer {
+    const buffer = toArrayBuffer(buf);
+    let level: number | undefined;
+    if (typeof optionsOrLevel === 'number') {
+        level = optionsOrLevel;
+    } else if (typeof optionsOrLevel === 'object' && optionsOrLevel !== null) {
+        level = optionsOrLevel.level;
+    }
+    const result = NitroZlibModule.zstdCompressSync(buffer, level);
+    return Buffer.from(result);
+}
+
+export function zstdDecompressSync(buf: any): Buffer {
+    const buffer = toArrayBuffer(buf);
+    const result = NitroZlibModule.zstdDecompressSync(buffer);
+    return Buffer.from(result);
+}
+
+export function zstdCompress(buf: any, optionsOrCb: any, callback?: any) {
+    if (typeof optionsOrCb === 'function') {
+        asyncWrapper(zstdCompressSync, [buf, optionsOrCb], 1);
+    } else {
+        asyncWrapper(zstdCompressSync, [buf, optionsOrCb, callback], 2);
+    }
+}
+
+export function zstdDecompress(buf: any, optionsOrCb: any, callback?: any) {
+    if (typeof optionsOrCb === 'function') {
+        asyncWrapper(zstdDecompressSync, [buf, optionsOrCb], 1);
+    } else {
+        asyncWrapper(zstdDecompressSync, [buf, optionsOrCb, callback], 2);
+    }
+}
+
 // Stream APIs
 export * from './stream';
 import * as streams from './stream';
@@ -294,6 +333,10 @@ export default {
     lzoCompressSync,
     lzoDecompress,
     lzoDecompressSync,
+    zstdCompress,
+    zstdCompressSync,
+    zstdDecompress,
+    zstdDecompressSync,
     crc32,
     constants,
     // Stream exports
@@ -306,10 +349,14 @@ export default {
     createUnzip: streams.createUnzip,
     createBrotliCompress: streams.createBrotliCompress,
     createBrotliDecompress: streams.createBrotliDecompress,
+    createZstdCompress: streams.createZstdCompress,
+    createZstdDecompress: streams.createZstdDecompress,
     Zlib: streams.Zlib,
     // ...
     BrotliCompress: streams.BrotliCompress,
     BrotliDecompress: streams.BrotliDecompress,
+    ZstdCompress: streams.ZstdCompress,
+    ZstdDecompress: streams.ZstdDecompress,
     Deflate: streams.Deflate,
     Inflate: streams.Inflate,
     Gzip: streams.Gzip,
