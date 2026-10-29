@@ -1,6 +1,6 @@
 {
     "name": "react-native-nitro-zlib",
-    "version": "0.3.1",
+    "version": "0.3.2",
     "description": "Node.js Zlib implementation for React Native using Nitro Modules and Rust",
     "homepage": "https://github.com/iwater/react-native-nitro-zlib",
     "type": "module",
@@ -27,7 +27,7 @@
     },
     "dependencies": {
         "@types/readable-stream": "^4.0.23",
-        "readable-stream": "^4.7.0"
+        "stream": "npm:readable-stream@^4.7.0"
     },
     "devDependencies": {
         "@types/node": "*",

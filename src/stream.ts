@@ -1,4 +1,8 @@
-import { Transform, TransformOptions } from 'readable-stream';
+// 说明符用 core 名 `stream`：宿主侧由 qjs-node 的内建表提供，RN 侧由本包依赖
+// `"stream": "npm:readable-stream@^4.7.0"` 提供，两处是同一份实现（node 里 core `stream` 恒优先，
+// 该依赖对 node 惰性）。⚠️ 别改回裸 `readable-stream`：那样本包产出的 Transform 会与
+// react-native-nitro-net 认的 `stream` 分属两个家族，跨包 `instanceof` 判假（#51）。
+import { Transform, TransformOptions } from 'stream';
 import { NitroZlibModule, constants } from './index';
 import { HybridZlibStream } from './NitroZlib.nitro';
 import { Buffer } from 'buffer';
@@ -127,7 +131,9 @@ export class Zlib extends Transform {
     }
 
     public flush(kind?: number, callback?: Function) {
-        const ws = this._writableState as any;
+        // `_writableState` 是 readable-stream 的内部字段；`stream` 的类型声明里不导出它，
+        // 所以按本仓库既有的写法在**取值前**收窄（运行期形态不变）。
+        const ws = (this as any)._writableState as any;
         if (ws.ended) {
             if (typeof callback === 'function') {
                 process.nextTick(callback);
