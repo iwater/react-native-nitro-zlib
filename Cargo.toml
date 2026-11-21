@@ -5,7 +5,7 @@ edition = "2021"
 
 [lib]
 name = "rust_c_zlib"
-crate-type = ["staticlib", "cdylib"]
+crate-type = ["rlib", "staticlib", "cdylib"]
 
 [dependencies]
 libc = "0.2"
