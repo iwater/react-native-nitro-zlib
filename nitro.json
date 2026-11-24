@@ -20,7 +20,7 @@
     "cxx": {
         "extraIncludeDirs": [
             "./cpp",
-            "../rust_c_zlib/include",
+            "./rust-bundle/include",
             "./3rd/minilzo-2.10"
         ],
         "extraSources": [
@@ -32,5 +32,8 @@
         "extraLibDirs": [
             "./mac"
         ]
-    }
+    },
+    "ignorePaths": [
+        "**/node_modules"
+    ]
 }

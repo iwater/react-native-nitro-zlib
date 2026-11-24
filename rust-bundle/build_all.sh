@@ -3,6 +3,9 @@
 
 set -e
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$SCRIPT_DIR"
+
 echo "🚀 Building React Native Rust Zlib..."
 
 AUTO_CONFIRM=false
@@ -173,6 +176,9 @@ if [[ $REPLY =~ ^[Yy]$ ]]; then
     
     echo "✅ Android libraries built successfully!"
 fi
+
+echo "🧪 Running Rust tests..."
+cargo test -- --test-threads=1 --nocapture
 
 echo ""
 echo "🎉 Build completed for RNZlib!"

@@ -1,7 +1,7 @@
-// 说明符用 core 名 `stream`：宿主侧由 qjs-node 的内建表提供，RN 侧由本包依赖
-// `"stream": "npm:readable-stream@^4.7.0"` 提供，两处是同一份实现（node 里 core `stream` 恒优先，
-// 该依赖对 node 惰性）。⚠️ 别改回裸 `readable-stream`：那样本包产出的 Transform 会与
-// react-native-nitro-net 认的 `stream` 分属两个家族，跨包 `instanceof` 判假（#51）。
+// Import using the core specifier `stream` so Node/host built-ins take precedence
+// and React Native resolves `"stream": "npm:readable-stream@^4.7.0"` consistently.
+// Keep this as `stream` rather than raw `readable-stream` so `instanceof` checks
+// across packages (e.g. react-native-nitro-net) share the same Transform prototype.
 import { Transform, TransformOptions } from 'stream';
 import { NitroZlibModule, constants } from './index';
 import { HybridZlibStream } from './NitroZlib.nitro';
