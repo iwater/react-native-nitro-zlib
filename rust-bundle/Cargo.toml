@@ -1,0 +1,22 @@
+[package]
+name = "rust_c_zlib"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "rust_c_zlib"
+crate-type = ["rlib", "staticlib", "cdylib"]
+
+[dependencies]
+libc = "0.2"
+flate2 = "1.0"
+brotli = "7.0.0"
+crc32fast = "1.3.2"
+zstd = { version = "0.14.3", default-features = false }
+
+[profile.release]
+opt-level = "z"     # 优化代码尺寸
+lto = true          # 启用链接时优化
+codegen-units = 1   # 降低代码生成单元数以提高优化效果
+panic = "abort"     # panic 时直接终止，不进行栈展开
+strip = true        # 自动剥离符号表 (这就是类似 strip 命令的功能)
