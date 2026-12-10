@@ -3,7 +3,7 @@
 // Keep this as `stream` rather than raw `readable-stream` so `instanceof` checks
 // across packages (e.g. react-native-nitro-net) share the same Transform prototype.
 import { Transform, TransformOptions } from 'stream';
-import { NitroZlibModule, constants } from './index';
+import { NitroZlibModule, constants, createNodeError, validateZlibOptions } from './index';
 import { HybridZlibStream } from './NitroZlib.nitro';
 import { Buffer } from 'buffer';
 
@@ -29,18 +29,22 @@ export class Zlib extends Transform {
     private _pendingLength: number = 0;
 
     constructor(options: ZlibOptions = {}, mode: number) {
-        super(options as TransformOptions);
+        const isBrotli = mode === 7 || mode === 8;
+        const validatedOpts = validateZlibOptions(options, isBrotli);
+        super(validatedOpts as TransformOptions);
         this._mode = mode;
-        this._options = options;
+        this._options = validatedOpts;
 
-        const flush = options.flush ?? constants.Z_NO_FLUSH;
-        const finishFlush = options.finishFlush ?? constants.Z_FINISH;
+        const defaultFlush = isBrotli ? constants.BROTLI_OPERATION_PROCESS : constants.Z_NO_FLUSH;
+        const defaultFinishFlush = isBrotli ? constants.BROTLI_OPERATION_FINISH : constants.Z_FINISH;
+        const flush = validatedOpts.flush ?? defaultFlush;
+        const finishFlush = validatedOpts.finishFlush ?? defaultFinishFlush;
         this._writeState = [flush, finishFlush];
 
         // Mode 6 is Unzip (auto-detect gzip vs zlib/deflate header on first data chunk)
         if (mode !== 6) {
-            const level = options.level ?? constants.Z_DEFAULT_COMPRESSION;
-            const windowBits = options.windowBits ?? 15; // TODO: Map defaults based on mode if needed
+            const level = validatedOpts.level ?? constants.Z_DEFAULT_COMPRESSION;
+            const windowBits = validatedOpts.windowBits ?? 15;
             this._handle = NitroZlibModule.createStream(mode, level, windowBits);
         }
     }
@@ -117,8 +121,9 @@ export class Zlib extends Transform {
                 }
             }
 
-            const finishFlushFlag = this._writeState[1];
-            // Write empty buffer with finish flag
+            const isBrotli = this._mode === 7 || this._mode === 8;
+            const finishFlushFlag = isBrotli ? constants.Z_FINISH : this._writeState[1];
+            // Write empty buffer with finish flag (rust_c_zlib uses flush == 4 for finish across all modes)
             const result = this._handle?.write(new ArrayBuffer(0), finishFlushFlag);
 
             if (result && result.byteLength > 0) {
@@ -130,39 +135,74 @@ export class Zlib extends Transform {
         }
     }
 
-    public flush(kind?: number, callback?: Function) {
-        // `_writableState` 是 readable-stream 的内部字段；`stream` 的类型声明里不导出它，
-        // 所以按本仓库既有的写法在**取值前**收窄（运行期形态不变）。
+    public flush(kind?: number | Function, callback?: Function) {
+        if (typeof kind === 'function') {
+            callback = kind;
+            kind = undefined;
+        }
+        const isBrotli = this._mode === 7 || this._mode === 8;
+        if (kind === undefined) {
+            kind = isBrotli ? constants.BROTLI_OPERATION_FLUSH : constants.Z_FULL_FLUSH;
+        } else if (typeof kind !== 'number') {
+            throw createNodeError(
+                TypeError,
+                'ERR_INVALID_ARG_TYPE',
+                `The "kind" argument must be of type number. Received ${kind === null ? 'null' : typeof kind}`
+            );
+        }
+
         const ws = (this as any)._writableState as any;
-        if (ws.ended) {
+        if (ws?.ended || this.destroyed) {
             if (typeof callback === 'function') {
                 process.nextTick(callback);
             }
             return;
         }
 
-        // TODO: Implement explicit flush logic properly. 
-        // For now, we simulate by writing empty buffer with kind.
-        // Node.js flushes are more complex (handled in stream queue).
-        // If we just write synchronously here, it might be out of order with transform chunks?
-        // Transform stream processes chunks linearly.
-        // We probably need to implement _transform more robustly to handle "flush requests".
-        // But for basic compatibility, explicit flush is rare.
-        // We'll leave basic implementation for now.
+        try {
+            if (this._handle) {
+                const nativeFlush = isBrotli && kind === constants.BROTLI_OPERATION_FLUSH
+                    ? constants.Z_SYNC_FLUSH
+                    : kind;
+                const result = this._handle.write(new ArrayBuffer(0), nativeFlush);
+                if (result && result.byteLength > 0) {
+                    this.push(Buffer.from(result));
+                }
+            }
+            if (typeof callback === 'function') {
+                process.nextTick(callback);
+            }
+        } catch (err) {
+            if (typeof callback === 'function') {
+                process.nextTick(callback, err);
+            } else {
+                this.destroy(err as Error);
+            }
+        }
     }
 
-    public close(callback?: Function) {
-        if (callback) {
-            process.nextTick(callback);
+    public close(callback?: (err?: Error | null) => void) {
+        if (typeof callback === 'function') {
+            const onClose = () => {
+                if (!this.writableFinished && !this.readableEnded) {
+                    callback(createNodeError(Error, 'ERR_STREAM_PREMATURE_CLOSE', 'Premature close'));
+                } else {
+                    callback(null);
+                }
+            };
+            if (this.destroyed) {
+                process.nextTick(onClose);
+            } else {
+                this.once('close', onClose);
+            }
         }
-        this.emit('close');
         this.destroy();
     }
 }
 
 export class Deflate extends Zlib {
     constructor(options?: ZlibOptions) {
-        super(options, constants.Z_DEFLATED || 0);
+        super(options, 0);
     }
 }
 
@@ -211,7 +251,7 @@ export class Unzip extends Zlib {
 export class BrotliCompress extends Zlib {
     constructor(options?: ZlibOptions) {
         // Mode 7 = BrotliCompress
-        const opts = options || {};
+        const opts = validateZlibOptions(options, true);
         // Map brotli params to level/windowBits if needed, or pass params via custom way?
         // Current createStream takes mode, level, windowBits.
         // Brotli uses quality (level) and windowBits (lgwin).

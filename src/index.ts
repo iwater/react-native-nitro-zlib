@@ -61,66 +61,191 @@ export const constants = {
     Z_MAX_LEVEL: 9
 }
 
+export function createNodeError(
+    ErrorCtor: ErrorConstructor | TypeErrorConstructor | RangeErrorConstructor,
+    code: string,
+    message: string
+): Error {
+    const err = new ErrorCtor(message) as Error & { code: string };
+    err.code = code;
+    return err;
+}
+
+export function validateZlibOptions(options: any, isBrotli: boolean = false): any {
+    if (options === undefined || options === null) {
+        return {};
+    }
+    if (typeof options !== 'object') {
+        throw createNodeError(
+            TypeError,
+            'ERR_INVALID_ARG_TYPE',
+            `The "options" argument must be of type object. Received type ${typeof options}`
+        );
+    }
+    if (options.chunkSize !== undefined) {
+        if (typeof options.chunkSize !== 'number' || Number.isNaN(options.chunkSize)) {
+            throw createNodeError(
+                TypeError,
+                'ERR_INVALID_ARG_TYPE',
+                `The "options.chunkSize" property must be of type number. Received type ${typeof options.chunkSize}`
+            );
+        }
+        if (options.chunkSize < constants.Z_MIN_CHUNK || !Number.isFinite(options.chunkSize)) {
+            throw createNodeError(
+                RangeError,
+                'ERR_OUT_OF_RANGE',
+                `The value of "options.chunkSize" is out of range. It must be >= 64. Received ${options.chunkSize}`
+            );
+        }
+    }
+    if (isBrotli) {
+        if (options.flush !== undefined && (typeof options.flush !== 'number' || options.flush < 0 || options.flush > 3)) {
+            throw createNodeError(
+                RangeError,
+                'ERR_OUT_OF_RANGE',
+                `The value of "options.flush" is out of range. It must be >= 0 and <= 3. Received ${options.flush}`
+            );
+        }
+        if (options.finishFlush !== undefined && (typeof options.finishFlush !== 'number' || options.finishFlush < 0 || options.finishFlush > 3)) {
+            throw createNodeError(
+                RangeError,
+                'ERR_OUT_OF_RANGE',
+                `The value of "options.finishFlush" is out of range. It must be >= 0 and <= 3. Received ${options.finishFlush}`
+            );
+        }
+        return options;
+    }
+    if (options.level !== undefined) {
+        if (typeof options.level !== 'number' || Number.isNaN(options.level) || options.level < constants.Z_MIN_LEVEL || options.level > constants.Z_MAX_LEVEL) {
+            throw createNodeError(
+                RangeError,
+                'ERR_OUT_OF_RANGE',
+                `The value of "options.level" is out of range. It must be >= -1 and <= 9. Received ${options.level}`
+            );
+        }
+    }
+    if (options.windowBits !== undefined) {
+        const wb = options.windowBits;
+        if (typeof wb !== 'number' || Number.isNaN(wb) || wb < -15 || (wb > -8 && wb < 8) || wb > 31) {
+            throw createNodeError(
+                RangeError,
+                'ERR_OUT_OF_RANGE',
+                `The value of "options.windowBits" is out of range. Received ${wb}`
+            );
+        }
+    }
+    if (options.memLevel !== undefined) {
+        if (typeof options.memLevel !== 'number' || Number.isNaN(options.memLevel) || options.memLevel < constants.Z_MIN_MEMLEVEL || options.memLevel > constants.Z_MAX_MEMLEVEL) {
+            throw createNodeError(
+                RangeError,
+                'ERR_OUT_OF_RANGE',
+                `The value of "options.memLevel" is out of range. It must be >= 1 and <= 9. Received ${options.memLevel}`
+            );
+        }
+    }
+    if (options.strategy !== undefined) {
+        if (typeof options.strategy !== 'number' || Number.isNaN(options.strategy) || options.strategy < 0 || options.strategy > 4) {
+            throw createNodeError(
+                RangeError,
+                'ERR_OUT_OF_RANGE',
+                `The value of "options.strategy" is out of range. It must be >= 0 and <= 4. Received ${options.strategy}`
+            );
+        }
+    }
+    if (options.flush !== undefined) {
+        if (typeof options.flush !== 'number' || Number.isNaN(options.flush) || options.flush < 0 || options.flush > 6) {
+            throw createNodeError(
+                RangeError,
+                'ERR_OUT_OF_RANGE',
+                `The value of "options.flush" is out of range. It must be >= 0 and <= 6. Received ${options.flush}`
+            );
+        }
+    }
+    if (options.finishFlush !== undefined) {
+        if (typeof options.finishFlush !== 'number' || Number.isNaN(options.finishFlush) || options.finishFlush < 0 || options.finishFlush > 6) {
+            throw createNodeError(
+                RangeError,
+                'ERR_OUT_OF_RANGE',
+                `The value of "options.finishFlush" is out of range. It must be >= 0 and <= 6. Received ${options.finishFlush}`
+            );
+        }
+    }
+    return options;
+}
+
 // Helper to ensure input is ArrayBuffer
-function toArrayBuffer(data: any): ArrayBuffer {
+function toArrayBuffer(data: any, argName: string = 'buffer'): ArrayBuffer {
     if (Buffer.isBuffer(data)) {
         return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
     }
-    if (data instanceof Uint8Array) {
+    if (ArrayBuffer.isView(data)) {
         return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
     }
     if (data instanceof ArrayBuffer) {
         return data;
     }
     if (typeof data === 'string') {
-        return Buffer.from(data).buffer as ArrayBuffer;
+        const buf = Buffer.from(data);
+        return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer;
     }
-    throw new Error('Invalid input type');
+    const received = data === null ? 'null' : typeof data;
+    throw createNodeError(
+        TypeError,
+        'ERR_INVALID_ARG_TYPE',
+        `The "${argName}" argument must be of type string or an instance of Buffer, TypedArray, DataView, or ArrayBuffer. Received ${received}`
+    );
 }
 
 // Sync APIs
 export function deflateSync(buf: any, options?: any): Buffer {
+    const opts = validateZlibOptions(options);
     const buffer = toArrayBuffer(buf);
-    const level = options?.level ?? -1;
-    const windowBits = options?.windowBits ?? 15;
+    const level = opts.level ?? -1;
+    const windowBits = opts.windowBits ?? 15;
     const result = NitroZlibModule.deflateSync(buffer, level, windowBits);
     return Buffer.from(result);
 }
 
 export function deflateRawSync(buf: any, options?: any): Buffer {
+    const opts = validateZlibOptions(options);
     const buffer = toArrayBuffer(buf);
-    const level = options?.level ?? -1;
+    const level = opts.level ?? -1;
     const result = NitroZlibModule.deflateRawSync(buffer, level);
     return Buffer.from(result);
 }
 
 export function gzipSync(buf: any, options?: any): Buffer {
+    const opts = validateZlibOptions(options);
     const buffer = toArrayBuffer(buf);
-    const level = options?.level ?? -1;
+    const level = opts.level ?? -1;
     const result = NitroZlibModule.gzipSync(buffer, level);
     return Buffer.from(result);
 }
 
 export function inflateSync(buf: any, options?: any): Buffer {
+    const opts = validateZlibOptions(options);
     const buffer = toArrayBuffer(buf);
-    const windowBits = options?.windowBits ?? 15;
+    const windowBits = opts.windowBits ?? 15;
     const result = NitroZlibModule.inflateSync(buffer, windowBits);
     return Buffer.from(result);
 }
 
 export function inflateRawSync(buf: any, options?: any): Buffer {
+    validateZlibOptions(options);
     const buffer = toArrayBuffer(buf);
     const result = NitroZlibModule.inflateRawSync(buffer);
     return Buffer.from(result);
 }
 
 export function gunzipSync(buf: any, options?: any): Buffer {
+    validateZlibOptions(options);
     const buffer = toArrayBuffer(buf);
     const result = NitroZlibModule.gunzipSync(buffer);
     return Buffer.from(result);
 }
 
 export function unzipSync(buf: any, options?: any): Buffer {
+    validateZlibOptions(options);
     const buffer = toArrayBuffer(buf);
     const view = new Uint8Array(buffer);
     // Gzip magic number: 0x1F, 0x8B
@@ -135,7 +260,11 @@ export function unzipSync(buf: any, options?: any): Buffer {
 function asyncWrapper(fn: Function, args: any[], cbIndex: number) {
     const callback = args[cbIndex];
     if (typeof callback !== 'function') {
-        throw new Error('Callback must be a function');
+        throw createNodeError(
+            TypeError,
+            'ERR_INVALID_ARG_TYPE',
+            `The "callback" argument must be of type function. Received ${callback === null ? 'null' : typeof callback}`
+        );
     }
 
     // Use setImmediate or setTimeout to simulate async
@@ -209,14 +338,16 @@ export function unzip(buf: any, options: any, callback?: any) {
 
 // Brotli Sync APIs
 export function brotliCompressSync(buf: any, options?: any): Buffer {
+    const opts = validateZlibOptions(options, true);
     const buffer = toArrayBuffer(buf);
-    const quality = options?.params?.[constants.BROTLI_PARAM_QUALITY] ?? 11;
-    const windowBits = options?.params?.[constants.BROTLI_PARAM_LGWIN] ?? 22;
+    const quality = opts.params?.[constants.BROTLI_PARAM_QUALITY] ?? 11;
+    const windowBits = opts.params?.[constants.BROTLI_PARAM_LGWIN] ?? 22;
     const result = NitroZlibModule.brotliCompressSync(buffer, quality, windowBits);
     return Buffer.from(result);
 }
 
 export function brotliDecompressSync(buf: any, options?: any): Buffer {
+    validateZlibOptions(options, true);
     const buffer = toArrayBuffer(buf);
     const result = NitroZlibModule.brotliDecompressSync(buffer);
     return Buffer.from(result);
@@ -263,7 +394,23 @@ export function lzoDecompress(buf: any, outputLength: any, callback?: any) {
 }
 
 export function crc32(buf: any, startCrc: number = 0): number {
-    const buffer = toArrayBuffer(buf);
+    const buffer = toArrayBuffer(buf, 'data');
+    if (startCrc !== undefined) {
+        if (typeof startCrc !== 'number' || Number.isNaN(startCrc)) {
+            throw createNodeError(
+                TypeError,
+                'ERR_INVALID_ARG_TYPE',
+                `The "value" argument must be of type number. Received ${startCrc === null ? 'null' : typeof startCrc}`
+            );
+        }
+        if (!Number.isInteger(startCrc) || startCrc < 0 || startCrc > 0xffffffff) {
+            throw createNodeError(
+                RangeError,
+                'ERR_OUT_OF_RANGE',
+                `The value of "value" is out of range. It must be >= 0 and <= 4294967295. Received ${startCrc}`
+            );
+        }
+    }
     return NitroZlibModule.crc32(buffer, startCrc);
 }
 

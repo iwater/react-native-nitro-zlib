@@ -246,17 +246,19 @@ enum StreamContext {
     ReaderBrotli(brotli::DecompressorWriter<Vec<u8>>), // DecompressorWriter for write-based stream interface
     WriterZstd(zstd::stream::write::Encoder<'static, Vec<u8>>),
     ReaderZstd(zstd::stream::write::Decoder<'static, Vec<u8>>),
+    Finished(Vec<u8>),
 }
 
 impl StreamContext {
     fn write_data(&mut self, data: &[u8], flush: c_int) -> std::io::Result<()> {
         match self {
-            StreamContext::WriterDeflate(e) => { e.write_all(data)?; if flush == 2 { e.flush()?; } },
-            StreamContext::WriterDeflateRaw(e) => { e.write_all(data)?; if flush == 2 { e.flush()?; } },
-            StreamContext::WriterGzip(e) => { e.write_all(data)?; if flush == 2 { e.flush()?; } },
-            StreamContext::ReaderInflate(e) => { e.write_all(data)?; if flush == 2 { e.flush()?; } },
-            StreamContext::ReaderInflateRaw(e) => { e.write_all(data)?; if flush == 2 { e.flush()?; } },
-            StreamContext::ReaderGunzip(e) => { e.write_all(data)?; if flush == 2 { e.flush()?; } },
+            StreamContext::Finished(_) => return Ok(()),
+            StreamContext::WriterDeflate(e) => { e.write_all(data)?; if flush == 2 || flush == 3 { e.flush()?; } },
+            StreamContext::WriterDeflateRaw(e) => { e.write_all(data)?; if flush == 2 || flush == 3 { e.flush()?; } },
+            StreamContext::WriterGzip(e) => { e.write_all(data)?; if flush == 2 || flush == 3 { e.flush()?; } },
+            StreamContext::ReaderInflate(e) => { e.write_all(data)?; if flush == 2 || flush == 3 { e.flush()?; } },
+            StreamContext::ReaderInflateRaw(e) => { e.write_all(data)?; if flush == 2 || flush == 3 { e.flush()?; } },
+            StreamContext::ReaderGunzip(e) => { e.write_all(data)?; if flush == 2 || flush == 3 { e.flush()?; } },
             StreamContext::ReaderUnzipPending { buffer } => {
                 buffer.extend_from_slice(data);
                 if buffer.len() >= 2 {
@@ -265,26 +267,27 @@ impl StreamContext {
                     if is_gzip {
                         let mut decoder = flate2::write::GzDecoder::new(Vec::new());
                         decoder.write_all(&pending)?;
-                        if flush == 2 { decoder.flush()?; }
+                        if flush == 2 || flush == 3 { decoder.flush()?; }
                         *self = StreamContext::ReaderGunzip(decoder);
                     } else {
                         let mut decoder = flate2::write::ZlibDecoder::new(Vec::new());
                         decoder.write_all(&pending)?;
-                        if flush == 2 { decoder.flush()?; }
+                        if flush == 2 || flush == 3 { decoder.flush()?; }
                         *self = StreamContext::ReaderInflate(decoder);
                     }
                 }
             },
-            StreamContext::WriterBrotli(e) => { e.write_all(data)?; if flush == 2 { e.flush()?; } },
-            StreamContext::ReaderBrotli(e) => { e.write_all(data)?; if flush == 2 { e.flush()?; } },
-            StreamContext::WriterZstd(e) => { e.write_all(data)?; if flush == 2 { e.flush()?; } },
-            StreamContext::ReaderZstd(e) => { e.write_all(data)?; if flush == 2 { e.flush()?; } },
+            StreamContext::WriterBrotli(e) => { e.write_all(data)?; if flush == 2 || flush == 3 { e.flush()?; } },
+            StreamContext::ReaderBrotli(e) => { e.write_all(data)?; if flush == 2 || flush == 3 { e.flush()?; } },
+            StreamContext::WriterZstd(e) => { e.write_all(data)?; if flush == 2 || flush == 3 { e.flush()?; } },
+            StreamContext::ReaderZstd(e) => { e.write_all(data)?; if flush == 2 || flush == 3 { e.flush()?; } },
         }
         Ok(())
     }
 
     fn finish(&mut self) -> std::io::Result<()> {
          match self {
+            StreamContext::Finished(_) => Ok(()),
             StreamContext::WriterDeflate(e) => { e.try_finish() },
             StreamContext::WriterDeflateRaw(e) => { e.try_finish() },
             StreamContext::WriterGzip(e) => { e.try_finish() },
@@ -311,7 +314,13 @@ impl StreamContext {
                 }
                 Ok(())
             },
-            StreamContext::WriterBrotli(e) => { e.flush() }, // Brotli doesn't have try_finish, flush usually finishes frame if implied? No, flush is sync. Close/Drop finishes.
+            StreamContext::WriterBrotli(_) => {
+                if let StreamContext::WriterBrotli(writer) = std::mem::replace(self, StreamContext::Finished(Vec::new())) {
+                    let out = writer.into_inner();
+                    *self = StreamContext::Finished(out);
+                }
+                Ok(())
+            },
             StreamContext::ReaderBrotli(e) => { e.flush() }, // Simulating finish.
             StreamContext::WriterZstd(e) => { e.do_finish() },
             StreamContext::ReaderZstd(e) => { e.flush() },
@@ -320,6 +329,7 @@ impl StreamContext {
 
     fn take_output(&mut self) -> Vec<u8> {
         let inner_vec = match self {
+            StreamContext::Finished(v) => v,
             StreamContext::WriterDeflate(e) => e.get_mut(),
             StreamContext::WriterDeflateRaw(e) => e.get_mut(),
             StreamContext::WriterGzip(e) => e.get_mut(),
@@ -408,8 +418,8 @@ pub extern "C" fn zlib_stream_write(ctx: *mut StreamContext, data: *const u8, le
     let context = unsafe { &mut *ctx };
     let input = unsafe { slice::from_raw_parts(data, len as usize) };
     
-    // Write data
-    if len > 0 {
+    // Write data (also trigger flush when len == 0 and flush is Z_SYNC_FLUSH/Z_FULL_FLUSH)
+    if len > 0 || flush == 2 || flush == 3 {
         if let Err(e) = context.write_data(input, flush) {
             return create_error_result(e);
         }
