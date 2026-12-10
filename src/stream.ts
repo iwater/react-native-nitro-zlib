@@ -3,7 +3,7 @@
 // Keep this as `stream` rather than raw `readable-stream` so `instanceof` checks
 // across packages (e.g. react-native-nitro-net) share the same Transform prototype.
 import { Transform, TransformOptions } from 'stream';
-import { NitroZlibModule, constants, createNodeError, validateZlibOptions } from './index';
+import { NitroZlibModule, constants, createNodeError, formatReceived, validateZlibOptions } from './index';
 import { HybridZlibStream } from './NitroZlib.nitro';
 import { Buffer } from 'buffer';
 
@@ -181,10 +181,71 @@ export class Zlib extends Transform {
         }
     }
 
+    public params(level: number, strategy: number, callback: Function) {
+        if (typeof level !== 'number' || Number.isNaN(level)) {
+            throw createNodeError(
+                TypeError,
+                'ERR_INVALID_ARG_TYPE',
+                `The "level" argument must be of type number. Received ${formatReceived(level)}`
+            );
+        }
+        if (level < constants.Z_MIN_LEVEL || level > constants.Z_MAX_LEVEL) {
+            throw createNodeError(
+                RangeError,
+                'ERR_OUT_OF_RANGE',
+                `The value of "level" is out of range. It must be >= -1 and <= 9. Received ${level}`
+            );
+        }
+        if (typeof strategy !== 'number' || Number.isNaN(strategy)) {
+            throw createNodeError(
+                TypeError,
+                'ERR_INVALID_ARG_TYPE',
+                `The "strategy" argument must be of type number. Received ${formatReceived(strategy)}`
+            );
+        }
+        if (strategy < 0 || strategy > 4) {
+            throw createNodeError(
+                RangeError,
+                'ERR_OUT_OF_RANGE',
+                `The value of "strategy" is out of range. It must be >= 0 and <= 4. Received ${strategy}`
+            );
+        }
+        if (typeof callback !== 'function') {
+            throw createNodeError(
+                TypeError,
+                'ERR_INVALID_ARG_TYPE',
+                `The "callback" argument must be of type function. Received ${formatReceived(callback)}`
+            );
+        }
+
+        this._options.level = level;
+        this._options.strategy = strategy;
+        process.nextTick(callback);
+    }
+
+    public reset() {
+        if (this.destroyed || (this._mode !== 6 && !this._handle)) {
+            throw createNodeError(
+                Error,
+                'ERR_INTERNAL_ASSERTION',
+                'zlib binding closed\nThis is caused by either a bug in Node.js or incorrect usage of Node.js internals.\nPlease open an issue with this stack trace at https://github.com/nodejs/node/issues\n'
+            );
+        }
+        if (this._mode === 6) {
+            this._handle = undefined;
+            this._pendingChunks = [];
+            this._pendingLength = 0;
+        } else {
+            const level = this._options.level ?? constants.Z_DEFAULT_COMPRESSION;
+            const windowBits = this._options.windowBits ?? 15;
+            this._handle = NitroZlibModule.createStream(this._mode, level, windowBits);
+        }
+    }
+
     public close(callback?: (err?: Error | null) => void) {
         if (typeof callback === 'function') {
             const onClose = () => {
-                if (!this.writableFinished && !this.readableEnded) {
+                if (!this.writableFinished || !this.readableEnded) {
                     callback(createNodeError(Error, 'ERR_STREAM_PREMATURE_CLOSE', 'Premature close'));
                 } else {
                     callback(null);
@@ -196,6 +257,7 @@ export class Zlib extends Transform {
                 this.once('close', onClose);
             }
         }
+        this._handle = undefined;
         this.destroy();
     }
 }

@@ -173,26 +173,37 @@ export function validateZlibOptions(options: any, isBrotli: boolean = false): an
     return options;
 }
 
+export function formatReceived(val: any): string {
+    if (val === null) return 'null';
+    if (val === undefined) return 'undefined';
+    if (typeof val === 'string') return `type string ('${val}')`;
+    if (typeof val === 'number') return `type number (${val})`;
+    if (typeof val === 'boolean') return `type boolean (${val})`;
+    return `type ${typeof val}`;
+}
+
 // Helper to ensure input is ArrayBuffer
-function toArrayBuffer(data: any, argName: string = 'buffer'): ArrayBuffer {
+function toArrayBuffer(data: any, argName: string = 'buffer', allowArrayBuffer: boolean = true): ArrayBuffer {
     if (Buffer.isBuffer(data)) {
         return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
     }
     if (ArrayBuffer.isView(data)) {
         return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
     }
-    if (data instanceof ArrayBuffer) {
+    if (allowArrayBuffer && data instanceof ArrayBuffer) {
         return data;
     }
     if (typeof data === 'string') {
         const buf = Buffer.from(data);
         return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer;
     }
-    const received = data === null ? 'null' : typeof data;
+    const expected = allowArrayBuffer
+        ? 'type string or an instance of Buffer, TypedArray, DataView, or ArrayBuffer'
+        : 'type string or an instance of Buffer, TypedArray, or DataView';
     throw createNodeError(
         TypeError,
         'ERR_INVALID_ARG_TYPE',
-        `The "${argName}" argument must be of type string or an instance of Buffer, TypedArray, DataView, or ArrayBuffer. Received ${received}`
+        `The "${argName}" argument must be of ${expected}. Received ${formatReceived(data)}`
     );
 }
 
@@ -257,21 +268,24 @@ export function unzipSync(buf: any, options?: any): Buffer {
 }
 
 // Async APIs (Mocked with Sync for now)
-function asyncWrapper(fn: Function, args: any[], cbIndex: number) {
+function asyncWrapper(fn: Function, args: any[], cbIndex: number, isBrotli: boolean = false) {
     const callback = args[cbIndex];
     if (typeof callback !== 'function') {
         throw createNodeError(
             TypeError,
             'ERR_INVALID_ARG_TYPE',
-            `The "callback" argument must be of type function. Received ${callback === null ? 'null' : typeof callback}`
+            `The "callback" argument must be of type function. Received ${formatReceived(callback)}`
         );
     }
+
+    const buf = args[0];
+    const options = cbIndex === 2 ? args[1] : {};
+    validateZlibOptions(options, isBrotli);
+    toArrayBuffer(buf, 'chunk', false);
 
     // Use setImmediate or setTimeout to simulate async
     setTimeout(() => {
         try {
-            const buf = args[0];
-            const options = cbIndex === 2 ? args[1] : {};
             const res = fn(buf, options);
             callback(null, res);
         } catch (e) {
@@ -367,17 +381,17 @@ export function lzoDecompressSync(buf: any, outputLength?: number): Buffer {
 
 export function brotliCompress(buf: any, options: any, callback?: any) {
     if (typeof options === 'function') {
-        asyncWrapper(brotliCompressSync, [buf, options], 1);
+        asyncWrapper(brotliCompressSync, [buf, options], 1, true);
     } else {
-        asyncWrapper(brotliCompressSync, [buf, options, callback], 2);
+        asyncWrapper(brotliCompressSync, [buf, options, callback], 2, true);
     }
 }
 
 export function brotliDecompress(buf: any, options: any, callback?: any) {
     if (typeof options === 'function') {
-        asyncWrapper(brotliDecompressSync, [buf, options], 1);
+        asyncWrapper(brotliDecompressSync, [buf, options], 1, true);
     } else {
-        asyncWrapper(brotliDecompressSync, [buf, options, callback], 2);
+        asyncWrapper(brotliDecompressSync, [buf, options, callback], 2, true);
     }
 }
 
@@ -394,7 +408,7 @@ export function lzoDecompress(buf: any, outputLength: any, callback?: any) {
 }
 
 export function crc32(buf: any, startCrc: number = 0): number {
-    const buffer = toArrayBuffer(buf, 'data');
+    const buffer = toArrayBuffer(buf, 'data', false);
     if (startCrc !== undefined) {
         if (typeof startCrc !== 'number' || Number.isNaN(startCrc)) {
             throw createNodeError(
