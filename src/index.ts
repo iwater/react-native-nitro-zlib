@@ -233,26 +233,51 @@ export function gzipSync(buf: any, options?: any): Buffer {
     return Buffer.from(result);
 }
 
+function wrapNativeZlibError(err: any, mode: 'inflate' | 'inflateRaw' | 'gunzip' | 'brotli'): Error {
+    if (err && typeof err === 'object' && 'code' in err && err.code) {
+        return err as Error;
+    }
+    if (mode === 'brotli') {
+        return createNodeError(Error, 'ERR__ERROR_FORMAT_PADDING_2', 'Decompression failed');
+    }
+    const msg = mode === 'inflateRaw' ? 'invalid block type' : 'incorrect header check';
+    const wrapped = createNodeError(Error, 'Z_DATA_ERROR', msg) as Error & { errno: number };
+    wrapped.errno = -3;
+    return wrapped;
+}
+
 export function inflateSync(buf: any, options?: any): Buffer {
     const opts = validateZlibOptions(options);
     const buffer = toArrayBuffer(buf);
     const windowBits = opts.windowBits ?? 15;
-    const result = NitroZlibModule.inflateSync(buffer, windowBits);
-    return Buffer.from(result);
+    try {
+        const result = NitroZlibModule.inflateSync(buffer, windowBits);
+        return Buffer.from(result);
+    } catch (err) {
+        throw wrapNativeZlibError(err, 'inflate');
+    }
 }
 
 export function inflateRawSync(buf: any, options?: any): Buffer {
     validateZlibOptions(options);
     const buffer = toArrayBuffer(buf);
-    const result = NitroZlibModule.inflateRawSync(buffer);
-    return Buffer.from(result);
+    try {
+        const result = NitroZlibModule.inflateRawSync(buffer);
+        return Buffer.from(result);
+    } catch (err) {
+        throw wrapNativeZlibError(err, 'inflateRaw');
+    }
 }
 
 export function gunzipSync(buf: any, options?: any): Buffer {
     validateZlibOptions(options);
     const buffer = toArrayBuffer(buf);
-    const result = NitroZlibModule.gunzipSync(buffer);
-    return Buffer.from(result);
+    try {
+        const result = NitroZlibModule.gunzipSync(buffer);
+        return Buffer.from(result);
+    } catch (err) {
+        throw wrapNativeZlibError(err, 'gunzip');
+    }
 }
 
 export function unzipSync(buf: any, options?: any): Buffer {
@@ -363,8 +388,12 @@ export function brotliCompressSync(buf: any, options?: any): Buffer {
 export function brotliDecompressSync(buf: any, options?: any): Buffer {
     validateZlibOptions(options, true);
     const buffer = toArrayBuffer(buf);
-    const result = NitroZlibModule.brotliDecompressSync(buffer);
-    return Buffer.from(result);
+    try {
+        const result = NitroZlibModule.brotliDecompressSync(buffer);
+        return Buffer.from(result);
+    } catch (err) {
+        throw wrapNativeZlibError(err, 'brotli');
+    }
 }
 
 export function lzoCompressSync(buf: any): Buffer {
@@ -421,7 +450,7 @@ export function crc32(buf: any, startCrc: number = 0): number {
             throw createNodeError(
                 RangeError,
                 'ERR_OUT_OF_RANGE',
-                `The value of "value" is out of range. It must be >= 0 and <= 4294967295. Received ${startCrc}`
+                `The value of "value" is out of range. It must be >= 0 && <= 4294967295. Received ${startCrc}`
             );
         }
     }
