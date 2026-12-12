@@ -27,6 +27,7 @@ export class Zlib extends Transform {
     private _options: ZlibOptions;
     private _pendingChunks: Buffer[] = [];
     private _pendingLength: number = 0;
+    private _hadData: boolean = false;
 
     constructor(options: ZlibOptions = {}, mode: number) {
         const isBrotli = mode === 7 || mode === 8;
@@ -81,6 +82,9 @@ export class Zlib extends Transform {
         try {
             // Ensure Buffer
             const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, encoding as any);
+            if (buffer.length > 0) {
+                this._hadData = true;
+            }
 
             if (!this._handle) {
                 this._pendingChunks.push(buffer);
@@ -122,6 +126,12 @@ export class Zlib extends Transform {
             }
 
             const isBrotli = this._mode === 7 || this._mode === 8;
+            if (this._mode === 8 && !this._hadData) {
+                const err = createNodeError(Error, 'Z_BUF_ERROR', 'unexpected end of file') as Error & { errno: number };
+                err.errno = -5;
+                callback(err);
+                return;
+            }
             const finishFlushFlag = isBrotli ? constants.Z_FINISH : this._writeState[1];
             // Write empty buffer with finish flag (rust_c_zlib uses flush == 4 for finish across all modes)
             const result = this._handle?.write(new ArrayBuffer(0), finishFlushFlag);
@@ -143,12 +153,13 @@ export class Zlib extends Transform {
         const isBrotli = this._mode === 7 || this._mode === 8;
         if (kind === undefined) {
             kind = isBrotli ? constants.BROTLI_OPERATION_FLUSH : constants.Z_FULL_FLUSH;
-        } else if (typeof kind !== 'number') {
-            throw createNodeError(
-                TypeError,
-                'ERR_INVALID_ARG_TYPE',
-                `The "kind" argument must be of type number. Received ${kind === null ? 'null' : typeof kind}`
-            );
+        } else if (
+            typeof kind !== 'number' ||
+            !Number.isInteger(kind) ||
+            (isBrotli ? (kind < 0 || kind > 3) : (kind < 0 || kind > 6))
+        ) {
+            (this as any).write(undefined, '', callback);
+            return;
         }
 
         const ws = (this as any)._writableState as any;

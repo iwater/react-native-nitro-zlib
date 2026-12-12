@@ -49,6 +49,17 @@ pub extern "C" fn zlib_free_result(res: ZlibResult) {
     }
 }
 
+#[inline]
+fn new_gz_encoder(compression: Compression) -> flate2::write::GzEncoder<Vec<u8>> {
+    #[cfg(target_os = "macos")]
+    let os = 19u8;
+    #[cfg(not(target_os = "macos"))]
+    let os = 3u8;
+    flate2::GzBuilder::new()
+        .operating_system(os)
+        .write(Vec::new(), compression)
+}
+
 #[no_mangle]
 pub extern "C" fn zlib_deflate_sync(data: *const u8, len: size_t, level: c_int, window_bits: c_int) -> ZlibResult {
     let input = unsafe { slice::from_raw_parts(data, len as usize) };
@@ -68,7 +79,7 @@ pub extern "C" fn zlib_deflate_sync(data: *const u8, len: size_t, level: c_int, 
             Err(e) => create_error_result(e),
         }
     } else if window_bits > 15 {
-        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), compression);
+        let mut encoder = new_gz_encoder(compression);
         match encoder.write_all(input) {
             Ok(_) => match encoder.finish() {
                 Ok(buf) => create_success_result(buf),
@@ -106,7 +117,7 @@ pub extern "C" fn zlib_deflate_raw_sync(data: *const u8, len: size_t, level: c_i
 pub extern "C" fn zlib_gzip_sync(data: *const u8, len: size_t, level: c_int) -> ZlibResult {
     let input = unsafe { slice::from_raw_parts(data, len as usize) };
     let compression = if level < 0 { Compression::default() } else { Compression::new(level as u32) };
-    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), compression);
+    let mut encoder = new_gz_encoder(compression);
     match encoder.write_all(input) {
         Ok(_) => match encoder.finish() {
             Ok(buf) => create_success_result(buf),
@@ -360,7 +371,7 @@ pub extern "C" fn zlib_stream_create(mode: c_int, level: c_int, window_bits: c_i
             if window_bits < 0 {
                 StreamContext::WriterDeflateRaw(flate2::write::DeflateEncoder::new(Vec::new(), compression))
             } else if window_bits > 15 {
-                StreamContext::WriterGzip(flate2::write::GzEncoder::new(Vec::new(), compression))
+                StreamContext::WriterGzip(new_gz_encoder(compression))
             } else {
                 StreamContext::WriterDeflate(flate2::write::ZlibEncoder::new(Vec::new(), compression))
             }
@@ -375,7 +386,7 @@ pub extern "C" fn zlib_stream_create(mode: c_int, level: c_int, window_bits: c_i
                 StreamContext::ReaderInflate(flate2::write::ZlibDecoder::new(Vec::new()))
             }
         },
-        2 => StreamContext::WriterGzip(flate2::write::GzEncoder::new(Vec::new(), compression)),
+        2 => StreamContext::WriterGzip(new_gz_encoder(compression)),
         3 => StreamContext::ReaderGunzip(flate2::write::GzDecoder::new(Vec::new())),
         4 => StreamContext::WriterDeflateRaw(flate2::write::DeflateEncoder::new(Vec::new(), compression)),
         5 => StreamContext::ReaderInflateRaw(flate2::write::DeflateDecoder::new(Vec::new())),
