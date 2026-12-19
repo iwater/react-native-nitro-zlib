@@ -25,6 +25,13 @@ Pod::Spec.new do |s|
   # Link the Rust dynamic framework
   s.vendored_frameworks = "ios/Frameworks/RNZlib.xcframework"
 
+  s.prepare_command = <<-CMD
+    # Remove macOS AppleDouble (._*) resource fork files that break codesign if extracted from a tarball.
+    if [ -d "ios/Frameworks/RNZlib.xcframework" ]; then
+      find "ios/Frameworks/RNZlib.xcframework" -name "._*" -delete
+    fi
+  CMD
+
   s.pod_target_xcconfig = {
     "HEADER_SEARCH_PATHS" => [
       "\"$(PODS_ROOT)/react-native-nitro-modules/ios\"",
@@ -36,7 +43,8 @@ Pod::Spec.new do |s|
       "$(PODS_TARGET_SRCROOT)/cpp",
       "$(PODS_TARGET_SRCROOT)/3rd/minilzo-2.10",
       "\"$(PODS_TARGET_SRCROOT)/ios/Frameworks/RNZlib.xcframework/ios-arm64/RNZlib.framework/Headers\"",
-      "\"$(PODS_TARGET_SRCROOT)/ios/Frameworks/RNZlib.xcframework/ios-arm64_x86_64-simulator/RNZlib.framework/Headers\""
+      "\"$(PODS_TARGET_SRCROOT)/ios/Frameworks/RNZlib.xcframework/ios-arm64_x86_64-simulator/RNZlib.framework/Headers\"",
+      "\"$(PODS_TARGET_SRCROOT)/ios/Frameworks/RNZlib.xcframework/ios-arm64_x86_64-maccatalyst/RNZlib.framework/Headers\""
     ],
     "OTHER_SWIFT_FLAGS" => "-cxx-interoperability-mode=default"
   }
